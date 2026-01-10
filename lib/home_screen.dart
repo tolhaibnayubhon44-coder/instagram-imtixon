@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'dart:convert';
+import 'package:http/http.dart' as http;
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -8,58 +10,75 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
+  List<dynamic> _photos = [];
+  bool _isLoading = true;
+  
   // Har bir post uchun like holati
-  final Map<String, bool> _postLikes = {
-    'reks dog': false,
-    'travel_lover': false,
-    'foodie_life': false,
-  };
-
+  final Map<String, bool> _postLikes = {};
+  
   // Har bir post uchun like soni
-  final Map<String, int> _postLikeCounts = {
-    'reks dog': 245,
-    'travel_lover': 1432,
-    'foodie_life': 892,
-  };
-
+  final Map<String, int> _postLikeCounts = {};
+  
   // Har bir post uchun commentlar
-  final Map<String, List<String>> _postComments = {
-    'reks dog': [],
-    'travel_lover': [],
-    'foodie_life': [],
-  };
-
+  final Map<String, List<String>> _postComments = {};
+  
   // Comment input controllerlar
   final Map<String, TextEditingController> _commentControllers = {};
 
   @override
   void initState() {
     super.initState();
-    // Har bir post uchun controller yaratish
-    _commentControllers['reks dog'] = TextEditingController();
-    _commentControllers['travel_lover'] = TextEditingController();
-    _commentControllers['foodie_life'] = TextEditingController();
+    _fetchPhotos();
+  }
+
+  Future<void> _fetchPhotos() async {
+    try {
+      final response = await http.get(
+        Uri.parse('https://picsum.photos/v2/list?page=1&limit=30'),
+      );
+      
+      if (response.statusCode == 200) {
+        final List<dynamic> photos = json.decode(response.body);
+        setState(() {
+          _photos = photos;
+          _isLoading = false;
+          
+          // Har bir photo uchun default qiymatlar
+          for (var photo in photos) {
+            final id = photo['id'];
+            _postLikes[id] = false;
+            _postLikeCounts[id] = (photo['id'].hashCode % 1000).abs() + 100;
+            _postComments[id] = [];
+            _commentControllers[id] = TextEditingController();
+          }
+        });
+      }
+    } catch (e) {
+      setState(() {
+        _isLoading = false;
+      });
+      print('Error fetching photos: $e');
+    }
   }
 
   @override
   void dispose() {
-    // Controllerlarni tozalash
     _commentControllers.values.forEach((controller) => controller.dispose());
     super.dispose();
   }
 
-  void _toggleLike(String username) {
+  void _toggleLike(String id) {
     setState(() {
-      _postLikes[username] = !_postLikes[username]!;
-      if (_postLikes[username]!) {
-        _postLikeCounts[username] = _postLikeCounts[username]! + 1;
+      _postLikes[id] = !_postLikes[id]!;
+      if (_postLikes[id]!) {
+        _postLikeCounts[id] = _postLikeCounts[id]! + 1;
       } else {
-        _postLikeCounts[username] = _postLikeCounts[username]! - 1;
+        _postLikeCounts[id] = _postLikeCounts[id]! - 1;
       }
     });
   }
 
-  void _showComments(String username) {
+  void _showComments(String id) {
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
@@ -113,7 +132,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     ),
                     // Comments List
                     Expanded(
-                      child: _postComments[username]!.isEmpty
+                      child: _postComments[id]!.isEmpty
                           ? Center(
                               child: Column(
                                 mainAxisAlignment: MainAxisAlignment.center,
@@ -140,10 +159,9 @@ class _HomeScreenState extends State<HomeScreen> {
                           : ListView.builder(
                               controller: scrollController,
                               padding: const EdgeInsets.symmetric(vertical: 8),
-                              itemCount: _postComments[username]!.length,
+                              itemCount: _postComments[id]!.length,
                               itemBuilder: (context, index) {
-                                // Commentlarni teskari tartibda ko'rsatish (yangi yuqorida)
-                                final reversedIndex = _postComments[username]!.length - 1 - index;
+                                final reversedIndex = _postComments[id]!.length - 1 - index;
                                 return Padding(
                                   padding: const EdgeInsets.symmetric(
                                     horizontal: 16,
@@ -178,7 +196,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                                     ),
                                                   ),
                                                   TextSpan(
-                                                    text: _postComments[username]![reversedIndex],
+                                                    text: _postComments[id]![reversedIndex],
                                                     style: const TextStyle(
                                                       fontSize: 13,
                                                       color: Colors.black,
@@ -269,7 +287,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                       borderRadius: BorderRadius.circular(25),
                                     ),
                                     child: TextField(
-                                      controller: _commentControllers[username],
+                                      controller: _commentControllers[id],
                                       decoration: const InputDecoration(
                                         hintText: 'Add a comment...',
                                         border: InputBorder.none,
@@ -284,12 +302,12 @@ class _HomeScreenState extends State<HomeScreen> {
                                 const SizedBox(width: 8),
                                 GestureDetector(
                                   onTap: () {
-                                    if (_commentControllers[username]!.text.trim().isNotEmpty) {
+                                    if (_commentControllers[id]!.text.trim().isNotEmpty) {
                                       setState(() {
-                                        _postComments[username]!.add(_commentControllers[username]!.text.trim());
+                                        _postComments[id]!.add(_commentControllers[id]!.text.trim());
                                       });
                                       setModalState(() {});
-                                      _commentControllers[username]!.clear();
+                                      _commentControllers[id]!.clear();
                                     }
                                   },
                                   child: const Text(
@@ -410,77 +428,49 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
         ],
       ),
-      body: Column(
-        children: [
-          // Stories Section
-          SizedBox(
-            height: 110,
-            child: ListView(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: 8),
+      body: _isLoading
+          ? const Center(child: CircularProgressIndicator())
+          : Column(
               children: [
-                _buildStory(
-                  'Your story',
-                  "https://t3.ftcdn.net/jpg/02/22/85/16/360_F_222851624_jfoMGbJxwRi5AWGdPgXKSABMnzCQo9RN.jpg",
-                  isYourStory: true,
+                // Stories Section
+                SizedBox(
+                  height: 110,
+                  child: ListView(
+                    scrollDirection: Axis.horizontal,
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    children: [
+                      _buildStory(
+                        'Your story',
+                        "https://t3.ftcdn.net/jpg/02/22/85/16/360_F_222851624_jfoMGbJxwRi5AWGdPgXKSABMnzCQo9RN.jpg",
+                        isYourStory: true,
+                      ),
+                      ..._photos.take(6).map((photo) {
+                        return _buildStory(
+                          photo['author'] ?? 'user',
+                          'https://picsum.photos/id/${photo['id']}/200/200',
+                        );
+                      }).toList(),
+                    ],
+                  ),
                 ),
-                _buildStory(
-                  "reks dog",
-                  "https://images.unsplash.com/photo-1543466835-00a7907e9de1?w=800",
-                ),
-                _buildStory(
-                  'gabyhawryluk',
-                  'https://images.unsplash.com/photo-1438761681033-6461ffad8d80?fm=jpg&q=60&w=3000&ixlib=rb-4.1.0&ixid=M3wxMjA3fDB8MHxzZWFyY2h8Mnx8cGVyc29ufGVufDB8fDB8fHww',
-                ),
-                _buildStory(
-                  'melinavill...',
-                  "https://www.yourtango.com/sites/default/files/image_blog/2024-10/signs-genuinely-kind-person-cant-be-faked.png",
-                ),
-                _buildStory(
-                  'johnsmith',
-                  "https://plus.unsplash.com/premium_photo-1690407617542-2f210cf20d7e?fm=jpg&q=60&w=3000&ixlib=rb-4.1.0&ixid=M3wxMjA3fDB8MHxzZWFyY2h8MXx8cGVyc29ufGVufDB8fDB8fHww",
-                ),
-                _buildStory(
-                  'emmawatson',
-                  "https://static.vecteezy.com/system/resources/previews/026/408/485/non_2x/man-lifestyle-portrait-hipster-serious-t-shirt-isolated-person-white-background-american-smile-confident-fashion-photo.jpg",
-                ),
-                _buildStory(
-                  'alexjones',
-                  "https://a.espncdn.com/combiner/i?img=/i/headshots/college-football/players/full/5152030.png",
+                const Divider(height: 1, thickness: 0.5),
+                // Post Section
+                Expanded(
+                  child: ListView.builder(
+                    itemCount: _photos.length,
+                    itemBuilder: (context, index) {
+                      final photo = _photos[index];
+                      return _buildPost(
+                        id: photo['id'],
+                        username: photo['author'] ?? 'Unknown User',
+                        userImage: 'https://picsum.photos/id/${photo['id']}/100/100',
+                        postImage: photo['download_url'],
+                      );
+                    },
+                  ),
                 ),
               ],
             ),
-          ),
-          const Divider(height: 1, thickness: 0.5),
-          // Post Section
-          Expanded(
-            child: ListView(
-              children: [
-                _buildPost(
-                  username: 'reks dog',
-                  userImage:
-                      'https://images.unsplash.com/photo-1543466835-00a7907e9de1?w=800',
-                  postImage:
-                      'https://images.unsplash.com/photo-1543466835-00a7907e9de1?w=800',
-                ),
-                _buildPost(
-                  username: 'travel_lover',
-                  userImage: 'https://i.pravatar.cc/150?img=35',
-                  postImage:
-                      'https://images.unsplash.com/photo-1506905925346-21bda4d32df4?w=800',
-                ),
-                _buildPost(
-                  username: 'foodie_life',
-                  userImage:
-                      "https://www.chefs.uz/assets/gallery/source/IMG_1629.jpg",
-                  postImage:
-                      'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=800',
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
     );
   }
 
@@ -584,12 +574,13 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Widget _buildPost({
+    required String id,
     required String username,
     required String userImage,
     required String postImage,
   }) {
-    final isLiked = _postLikes[username] ?? false;
-    final likeCount = _postLikeCounts[username] ?? 0;
+    final isLiked = _postLikes[id] ?? false;
+    final likeCount = _postLikeCounts[id] ?? 0;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -666,7 +657,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   size: 28,
                   color: isLiked ? Colors.red : Colors.black,
                 ),
-                onPressed: () => _toggleLike(username),
+                onPressed: () => _toggleLike(id),
               ),
               IconButton(
                 icon: const Icon(
@@ -674,7 +665,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   size: 28,
                   color: Colors.black,
                 ),
-                onPressed: () => _showComments(username),
+                onPressed: () => _showComments(id),
               ),
               IconButton(
                 icon: const Icon(
